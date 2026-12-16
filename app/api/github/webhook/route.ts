@@ -1,3 +1,3 @@
-import { handleGithubwebhook } from "@/features/github/server/webhook-handler";
+import { handleGithubWebhook } from "@/features/github/server/webhook-handler";
 
-export const POST = handleGithubwebhook;
+export const POST = handleGithubWebhook;
