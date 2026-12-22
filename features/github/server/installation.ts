@@ -1,10 +1,6 @@
-import { getServerSession } from "@/features/auth/actions";
-import { DASHBOARD_ROUTES } from "@/features/dashboard/lib/routes";
 import type { GithubInstallationStatus } from "@/features/dashboard/lib/types";
 import { getGithubApp } from "@/features/github/utils/github-app";
-
 import { prisma } from "@/lib/db";
-import { redirect } from "next/navigation";
 
 function getAccountLogin(
   account: { login?: string; slug?: string } | null | undefined,
@@ -12,28 +8,35 @@ function getAccountLogin(
   if (!account) {
     return null;
   }
+
   if ("login" in account && account.login) {
     return account.login;
   }
+
   if (account.slug) {
     return account.slug;
   }
+
   return null;
 }
 
 function buildDisconnectStatus(): GithubInstallationStatus {
-  return { connected: false, accountLogin: null, installedAt: null };
+  return {
+    connected: false,
+    accountLogin: null,
+    installedAt: null,
+  };
 }
 
 export async function getInstallationStatus(userId: string) {
   const installation = await prisma.githubInstallation.findUnique({
-    where: {
-      userId,
-    },
+    where: { userId },
   });
+
   if (!installation) {
     return buildDisconnectStatus();
   }
+
   return {
     connected: true,
     accountLogin: installation.accountLogin,
@@ -41,13 +44,40 @@ export async function getInstallationStatus(userId: string) {
   };
 }
 
-export async function saveInstallation(userId: string, installationId: number) {
+export async function saveInstallation(
+  userId: string,
+  installationId: number,
+): Promise<boolean> {
   const app = getGithubApp();
+
   const { data } = await app.octokit.request(
     "GET /app/installations/{installation_id}",
     { installation_id: installationId },
   );
+
+  // Only personal GitHub installations are supported in the MVP.
+  if (data.target_type !== "User") {
+    return false;
+  }
+
+  // Verify installation ownership against the authenticated GitHub account.
+  const githubAccount = await prisma.account.findFirst({
+    where: {
+      userId,
+      providerId: "github",
+      accountId: String(data.target_id),
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!githubAccount) {
+    return false;
+  }
+
   const accountLogin = getAccountLogin(data.account);
+
   await prisma.githubInstallation.upsert({
     where: { userId },
     create: {
@@ -62,11 +92,14 @@ export async function saveInstallation(userId: string, installationId: number) {
       accountType: data.target_type ?? null,
     },
   });
+
+  return true;
 }
 
-//other stuff for future
 export async function deleteInstallation(userId: string) {
-  await prisma.githubInstallation.delete({ where: { userId } });
+  await prisma.githubInstallation.delete({
+    where: { userId },
+  });
 }
 
 export async function getUserIdByInstallationId(installationId: number) {
